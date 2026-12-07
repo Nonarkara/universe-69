@@ -309,6 +309,7 @@
   <button type="button" id="scrbtn" title="The living scripture of each world: its covenant, its laws, its cast"><span class="full">SCRIPTURE</span><span class="mini">SCRI</span></button>
   <button type="button" id="resbtn" title="What the books say, and what this world says">RESEARCH</button>
   <button type="button" id="timebtn" title="Slow the world to the pace a day actually takes"><span class="full">REAL-TIME</span><span class="mini">LIVE</span></button>
+  <button type="button" id="vrbtn" title="Walk both worlds at human scale, in 3D — a headset or a mouse"><span class="full">3D VIEW</span><span class="mini">3D</span></button>
   <button type="button" id="veilbtn" title="What you are watching">?</button>
 </div>
 <div id="banner" class="banner" hidden></div>
@@ -3868,6 +3869,7 @@ document.getElementById("timebtn").addEventListener("click", function(){
     .catch(function(){ /* the button reverts; the next poll tells the truth */ })
     .then(function(){ timePending=false; updateTimeUI(); });
 });
+document.getElementById("vrbtn").addEventListener("click", function(){ location.href="vr.html"; });
 document.addEventListener("keydown", function(e){
   if (document.querySelector('#research:not([hidden]), #book:not([hidden]), #veil:not([hidden]), #fail:not([hidden]), #scripture:not([hidden])')) return;
   if (e.target.closest('button') && (e.key===" " || e.key==="Enter")) return;

@@ -1205,3 +1205,56 @@ Zoom gates, budgets and every pinned contract are unchanged; the skeletons,
 forms, screentones and hard shadows are untouched. Captures at 390/1024/1440
 (day, dusk, night, phase-forced via the real state) live in the audit folder;
 `tools/shoot.py` geometry checks hold (12/12, 11/11, 11/11).
+
+## 2026-12-07: the viewer gets a door, and a real frame-time reading
+
+`vr.html` was a complete, live, both-worlds viewer with no way in from the
+dashboard — reachable only by typing the URL. The masthead now carries a
+**3D** button (`web/index.html`/`docs/index.html`, beside REAL-TIME),
+wired to a plain `location.href="vr.html"`; pinned by
+`tests/test_style.py`'s `TestTheVRViewer`.
+
+Every frame-time figure on record before today (the 59.9 fps/169-person
+reading above, the 138-draws/~1.6M-tris table capture) was taken through a
+headless SwiftShader software rasterizer — real geometry counts, never a
+real GPU's timing. Loaded `?perf=1` through an actual WebGL context for the
+first time, against a copy of the live state (EDEN 225 people, LAGOON 21,
+night), server on an isolated scratch data directory so the live run was
+never touched:
+
+| View | ms/frame | draws | triangles |
+|---|---|---|---|
+| TABLE (both worlds) | 39.6 | 139 | 2.29M |
+| EDEN, INSIDE (40 skinned figures) | 67.3-67.4 | 261-264 | 3.16-3.18M |
+| LAGOON, INSIDE (21 people, no skinned-figure budget pressure) | 72.3 | 124 | 1.10M |
+
+Two things worth flagging rather than tuning blind: **INSIDE roughly halves
+the frame rate TABLE gets**, on both worlds — the skinned-figure/near-field
+pass is the real cost center, not raw crowd size. And **LAGOON is the
+slower world despite a tenth of EDEN's people and a third of its
+triangles** — its organic terrain/water geometry and shaders cost more than
+EDEN's boxed resort does, which the triangle count alone doesn't explain.
+Still not the 2016 MacBook itself (this reading came from the sandboxed
+Browser pane's own GPU), so "Quest/MacBook remains the honest unknown"
+still holds literally — but it is the first non-headless number on record,
+and the INSIDE-vs-TABLE and LAGOON-vs-EDEN gaps are real findings to carry
+into any future VR work, not artifacts of the measurement method.
+
+On the engine side: `tools/lab.py --from <a copy of the live state.json>
+--days 3600` (continuing from today's real population, never the live run
+itself) advanced 3,600 sim-days in 388.9s wall-clock — **9.26 sim-days/sec,
+~38.9s per simulated year**. As with every other `tools/lab.py` timing in
+STUDY.md, this is workbench throughput, not a confirmed 2016 MacBook figure
+— but the live server paces itself at 1 year per real hour (3,600s) by
+deliberate throttle regardless of raw engine speed, so the comparison still
+holds *as a ratio*: the engine has roughly **92× headroom** over that pace
+at today's combined population (246), wherever it's actually run. `encounters.candidates()`'s per-actor full-
+population scan (see `sim/encounters.py`) is genuinely O(n²) per tick, and
+EDEN's own `social_sight()` deliberately covers the whole pen rather than a
+local radius — but at today's scale that quadratic term is not yet a
+practical bottleneck. It would start eating this headroom at something
+closer to the Calhoun-scale sweep's 2,866-person peak (STUDY.md) — a
+~12× population increase implies roughly a ~144× cost increase from that
+term alone, which the 92× margin would not absorb. Worth re-measuring if
+EDEN's pen is ever actually expanded that far; not worth optimizing blind
+before then.

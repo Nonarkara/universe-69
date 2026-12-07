@@ -143,6 +143,19 @@ class TestTheResolution(unittest.TestCase):
         self.assertRegex(body, r"if\s*\(32\*k<10\)\{")
 
 
+class TestTheVRViewer(unittest.TestCase):
+    """Audited 2026-12-07: vr.html is a real, live, both-worlds 3D viewer —
+    it was just invisible, with no link from the main dashboard. Promoting
+    it is a discoverability fix, not a rebuild: pin that the masthead
+    actually offers a way in."""
+
+    def test_the_masthead_links_to_the_3d_viewer(self):
+        src = read_renderer()
+        masthead = src.split('<div id="masthead">')[1].split("</div>")[0]
+        self.assertIn('id="vrbtn"', masthead)
+        self.assertIn('location.href="vr.html"', src)
+
+
 class TestOneScreen(unittest.TestCase):
     def test_the_page_never_scrolls(self):
         src = read_renderer()
