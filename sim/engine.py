@@ -188,7 +188,25 @@ GESTATION = 270
 # a lone heir keeps the hearth but not a pair's bed. Changes LAGOON
 # trajectories wherever a pair dies leaving a child in a pair; EDEN
 # untouched. No new fields, no new RNG.
-ENGINE_VERSION = "2026.11.12.6"
+# 2026.12.07.1 — a box is a door, not just a status. Audited 2026-12-07:
+# STUDY.md's five-pen architecture sweep found peak population and
+# extinction timing barely move (<2%/<40yrs) across wildly different box
+# counts and sizes, and names exactly why — "the box system currently
+# records who holds a place; it does not yet make where the places are
+# shape the behaviour" (the open half of the Ramsden & Adams critique,
+# RESEARCH.md:37d/204). A box-holder's fight-weight used to drop by a flat
+# 0.35x everywhere, always; Calhoun's own territorial males did the
+# opposite — defending their own ground, leaving everyone else alone
+# (RESEARCH.md line 30). needs.home_intrusion(u, p) now asks whether a
+# non-household stranger is standing within TERRITORY_RADIUS of a
+# box-holder's own (hx, hy): if so, the holder's fight-weight is no longer
+# gated behind the general crowd-feedback term (which the sweep shows is
+# nearly architecture-invariant) but scores on temperament alone, and
+# pick_fight() prefers that actual intruder as the opponent instead of a
+# random homeless man elsewhere. Changes EDEN trajectories wherever a box
+# exists at all; LAGOON untouched (gated on kind=="EDEN"). No new fields,
+# no migrate() change — box/hx/hy already exist and are already migrated.
+ENGINE_VERSION = "2026.12.07.1"
 
 # A day is four parts. The calendar still counts days, but a world now has a
 # dark half and a light one, and the things people do at night are not the
@@ -2036,7 +2054,12 @@ def square_off(p, q):
 def pick_fight(u, p, people, rng, reach=9):
     """Violence takes two. Find another man nearby, preferably one with
     nothing to lose, and go at each other. A man does not pick a friend;
-    and a fight, once picked, is what turns two names cold."""
+    and a fight, once picked, is what turns two names cold.
+
+    When this fight was provoked by a stranger standing at the picker's own
+    box, that stranger is who it lands on — not a random homeless man ten
+    tiles off, which the older homeless-first/enemies-first sort would just
+    as happily have picked (needs.home_intrusion, needs.TERRITORY_RADIUS)."""
     pool = [q for q in people
             if q is not p and q["s"] == "m" and not q["w"]
             and q.get("a") != A_FIGHT
@@ -2046,6 +2069,18 @@ def pick_fight(u, p, people, rng, reach=9):
         return False
     pool.sort(key=lambda q: 0 if (q.get("box") is None or q["box"] < 0) else 1)
     pool.sort(key=lambda q: needs.aff_of(p, q["id"]))       # enemies before friends
+    hx, hy = p.get("hx"), p.get("hy")
+    if u.get("kind") == "EDEN" and p.get("box", -1) >= 0 and hx is not None \
+            and abs(p["x"] - hx) <= needs.TERRITORY_RADIUS and abs(p["y"] - hy) <= needs.TERRITORY_RADIUS:
+        boxes = eden_design(u)["boxes"]
+
+        def at_my_door(q):
+            if (q.get("box") is not None and q["box"] >= 0) or needs.household_of(p, q) \
+                    or abs(q["x"] - hx) > needs.TERRITORY_RADIUS or abs(q["y"] - hy) > needs.TERRITORY_RADIUS:
+                return 1
+            nearest = min(range(len(boxes)), key=lambda i: (boxes[i][0] - q["x"]) ** 2 + (boxes[i][1] - q["y"]) ** 2)
+            return 0 if nearest == p["box"] else 1
+        pool.sort(key=at_my_door)
     q = pool[0] if rng.random() < 0.7 else rng.choice(pool)
     square_off(p, q)
     needs.aff_touch(u, p, q["id"], -0.35)

@@ -1,4 +1,56 @@
-# Current engine boundary — 2026-11-04
+# Current engine boundary — 2026-12-09
+
+Engine `2026.12.07.1` gives a box real behavioral weight for the first
+time: `needs.home_intrusion(u, p)` asks whether a placeless *adult* is
+standing closer to a holder's own box than to any other box in the pen, and
+a holder whose door is intruded on fights on temperament alone rather than
+the general crowd-feedback term DESIGN.md's violence row already cited.
+This is aimed squarely at §2 below ("The pen's architecture barely
+matters") — the open half of the Ramsden & Adams critique that STUDY.md
+itself names: *"the box system currently records who holds a place; it
+does not yet make where the places are shape the behaviour."*
+
+**Three rounds of miscalibration, each audited and fixed before shipping.**
+A naive "any non-household stranger near my box" version collapsed EDEN's
+whole population, because Calhoun's own 256-box layout packs neighboring
+holders 0-1 tiles apart on this pen — every holder was "intruding" on their
+neighbors. Restricting to the placeless wasn't enough either: every child
+is placeless too (nobody claims a box before `minds.ADULT_AGE`), and
+children are mobile. Restricting further to placeless *adults* still
+wasn't enough: a synthetic check against the real 256-box layout found
+that one wanderer standing in one spot reads as "at the door" of **eight**
+different holders simultaneously there, since that many boxes sit within
+`TERRITORY_RADIUS` of each other. The fix that held: a wanderer is only
+ever "at the door" of the box genuinely *nearest* them, never every box
+they happen to be in range of. Pinned by
+`tests.test_engine.TestTerritorialDefense` (12 cases, including a direct
+reproduction of the eight-way amplification).
+
+**What could not be verified, and why.** The plan was to rerun STUDY.md's
+own five-pen sweep (§2 below) and report honestly whether architecture now
+makes a measurable difference. It does not currently answer that question:
+**the sweep itself no longer reproduces, for reasons entirely unrelated to
+this mechanic.** Running "Universe 25 as built" (256 boxes × 15, cap 3840)
+through `engine.genesis` + `engine.tick_world` on a *clean, unmodified*
+checkout — no territorial-defense code present at all — shows the same
+collapse the broken first draft of this mechanic produced: cumulative
+fights climbing from 2 (year 40) to 77 (year 50) to the thousands by year
+60-70, population plateauing around 220-250 instead of growing into the
+thousands as §2's table documents. A monkey-patch isolating test
+(`needs.home_intrusion` forced to always return `False`) confirmed this
+precisely: identical trajectories whether the mechanic is enabled,
+disabled, or entirely absent from the checkout. Something in the engine's
+general violence/fight mechanism (`needs.assign`'s existing crowd-driven
+fight branch — nothing to do with boxes) has drifted since §2's sweep was
+last verified, and the documented peaks of ~2866-2933 should be treated as
+**stale until someone re-verifies them and bisects what changed.** That is
+a separate, unstarted piece of work from the territorial-defense mechanic
+above, which is implemented, tested, and confirmed not to make this
+pre-existing issue any worse.
+
+---
+
+# Current engine boundary — 2026-11-04 (superseded above)
 
 Engine `2026.11.04.1` fixes EDEN's mate/groom search, which used the same
 6-tile local radius as LAGOON's tight camps against a 48-tile pen whose nest

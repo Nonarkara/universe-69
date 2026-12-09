@@ -494,6 +494,167 @@ class TestPenDesign(unittest.TestCase):
         self.assertEqual(d["boxes"], engine.EDEN_BOXES)
 
 
+class TestTerritorialDefense(unittest.TestCase):
+    """Audited 2026-12-07/09: a box used to be a status flag, not a place
+    that can be invaded (STUDY.md's five-pen sweep; RESEARCH.md:37d/204, the
+    Ramsden & Adams critique). needs.home_intrusion(u, p) is the first check
+    that makes a box's actual location matter to behavior.
+
+    A first version (2026-12-07) flagged any non-household stranger nearby,
+    which collapsed EDEN's whole population once re-swept: Calhoun's own
+    256-box layout packs neighboring holders 0-1 tiles apart on this pen
+    (tools/sweep.py --study calhoun), so every box-holder was "intruding" on
+    their own neighbors. The intrusion is specifically from the placeless —
+    the surplus population RESEARCH.md line 30 describes — never from
+    another holder, however close the boxes sit."""
+
+    def _world_with(self, holder_extra, stranger_extra=None):
+        import needs
+        w = engine.genesis(seed=69)
+        u = w["eden"]
+        # the nearest-box check (needs.home_intrusion) reads the real pen
+        # layout, so box 0 must actually BE at (10, 10) for these fixtures
+        # to mean what they say — a box far away at the real genesis
+        # coordinates would make "box 0" and "nearest box to (10, 10)"
+        # disagree, and every test below assumes they agree.
+        boxes = list(engine.eden_design(u)["boxes"])
+        boxes[0] = (10, 10)
+        engine.set_pen_design(u, boxes=boxes)
+        holder = u["people"][0]
+        holder.update({"box": 0, "hx": 10, "hy": 10, "x": 10, "y": 10, "w": False})
+        holder.update(holder_extra)
+        people = [holder]
+        if stranger_extra is not None:
+            stranger = dict(u["people"][1])
+            stranger.update({"x": 10, "y": 10, "w": False, "box": -1})
+            stranger.update(stranger_extra)
+            people.append(stranger)
+        u["people"] = people
+        return needs, u, holder
+
+    def test_no_intrusion_with_nobody_else_present(self):
+        needs, u, holder = self._world_with({})
+        self.assertFalse(needs.home_intrusion(u, holder))
+
+    def test_a_placeless_stranger_at_the_door_is_an_intrusion(self):
+        needs, u, holder = self._world_with({}, stranger_extra={"id": 9001})
+        self.assertTrue(needs.home_intrusion(u, holder))
+
+    def test_a_placeless_stranger_far_from_the_box_is_not_an_intrusion(self):
+        needs, u, holder = self._world_with(
+            {}, stranger_extra={"id": 9001, "x": 40, "y": 40})
+        self.assertFalse(needs.home_intrusion(u, holder))
+
+    def test_the_holders_own_placeless_household_is_not_an_intrusion(self):
+        needs, u, holder = self._world_with(
+            {"p": 9001}, stranger_extra={"id": 9001})
+        self.assertFalse(needs.home_intrusion(u, holder))
+
+    def test_a_fellow_box_holder_is_never_an_intrusion_however_close(self):
+        """The bug that first broke this mechanic: Calhoun's own 256-box
+        layout packs neighbors 0-1 tiles apart, so a holder standing at
+        their own door is almost always within TERRITORY_RADIUS of some
+        other holder's box too. Only the placeless ever count."""
+        needs, u, holder = self._world_with(
+            {}, stranger_extra={"id": 9001, "box": 5})
+        self.assertFalse(needs.home_intrusion(u, holder))
+
+    def test_a_placeless_person_cannot_be_intruded_on(self):
+        needs, u, holder = self._world_with(
+            {"box": -1}, stranger_extra={"id": 9001})
+        self.assertFalse(needs.home_intrusion(u, holder))
+
+    def test_a_placeless_child_is_never_an_intrusion(self):
+        """The second bug: every child is placeless too (nobody claims a box
+        before minds.ADULT_AGE), and children are mobile — a 120-year check
+        without this exclusion still showed fights climbing into the tens of
+        thousands. Only placeless ADULTS are Calhoun's surplus population."""
+        needs, u, holder = self._world_with({}, stranger_extra={"id": 9001})
+        stranger = u["people"][1]
+        stranger["b"] = u["day"] - 5 * 360          # a 5-year-old
+        self.assertFalse(needs.home_intrusion(u, holder))
+
+    def test_only_the_nearest_box_counts_a_wanderer_as_an_intrusion(self):
+        """The third bug: restricting to placeless adults still wasn't
+        enough once population reached a few hundred — fights kept climbing
+        into the thousands. A synthetic check against the REAL 256-box
+        layout (tools/sweep.py --study calhoun) found why: one wanderer at a
+        single spot reads as "at the door" of eight different holders at
+        once there, since that many boxes sit within TERRITORY_RADIUS of
+        each other. Only the box actually nearest to the wanderer may count
+        them as an intrusion — never every holder who merely happens to be
+        in range."""
+        import needs
+        w = engine.genesis(seed=69)
+        u = w["eden"]
+        boxes = engine.eden_design(u)["boxes"]
+        people = []
+        for i, (bx, by) in enumerate(boxes):
+            holder = dict(u["people"][0])
+            holder.update({"id": 2000 + i, "box": i, "hx": bx, "hy": by,
+                          "x": bx, "y": by, "w": False, "mom": None, "dad": None, "p": None})
+            people.append(holder)
+        wanderer = dict(u["people"][0])
+        wanderer.update({"id": 9001, "box": -1, "x": boxes[0][0], "y": boxes[0][1],
+                         "w": False, "mom": None, "dad": None, "p": None})
+        people.append(wanderer)
+        u["people"] = people
+        intruded_on = sum(1 for h in people[:-1] if needs.home_intrusion(u, h))
+        self.assertEqual(intruded_on, 1,
+                         "exactly one holder — the nearest box — sees this wanderer as an intrusion")
+
+    def test_a_holder_away_from_their_own_box_is_not_intruded_on(self):
+        needs, u, holder = self._world_with(
+            {"x": 40, "y": 40}, stranger_extra={"id": 9001, "x": 40, "y": 40})
+        self.assertFalse(needs.home_intrusion(u, holder))
+
+    def test_lagoon_has_no_boxes_to_intrude_on(self):
+        needs, u, holder = self._world_with({}, stranger_extra={"id": 9001})
+        u["kind"] = "LAGOON"
+        self.assertFalse(needs.home_intrusion(u, holder))
+
+    def test_pick_fight_targets_the_near_placeless_over_the_far_one(self):
+        w = engine.genesis(seed=69)
+        u = w["eden"]
+        boxes = list(engine.eden_design(u)["boxes"])
+        boxes[0] = (10, 10)                      # see _world_with's own note
+        engine.set_pen_design(u, boxes=boxes)
+        holder = u["people"][0]
+        holder.update({"box": 0, "hx": 10, "hy": 10, "x": 10, "y": 10,
+                       "w": False, "s": "m", "a": None, "mom": None, "dad": None, "p": None})
+        near_placeless = dict(u["people"][1])
+        near_placeless.update({"id": 9001, "x": 11, "y": 10, "w": False, "s": "m",
+                               "a": None, "box": -1, "mom": None, "dad": None, "p": None})
+        far_placeless = dict(u["people"][2]) if len(u["people"]) > 2 else dict(u["people"][1])
+        far_placeless.update({"id": 9002, "x": 15, "y": 10, "w": False, "s": "m",
+                              "a": None, "box": -1, "mom": None, "dad": None, "p": None})
+        u["people"] = [holder, near_placeless, far_placeless]
+        import random as _random
+        ok = engine.pick_fight(u, holder, u["people"], _random.Random(1))
+        self.assertTrue(ok)
+        self.assertEqual(holder["fx"][0], 9001, "the fight should land on the one actually at the door")
+
+    def test_a_boxed_neighbor_is_never_picked_as_the_door_intruder(self):
+        """pick_fight's own matching key must agree with home_intrusion:
+        a nearby box-holder is a neighbor, never the door's intruder."""
+        w = engine.genesis(seed=69)
+        u = w["eden"]
+        holder = u["people"][0]
+        holder.update({"box": 0, "hx": 10, "hy": 10, "x": 10, "y": 10,
+                       "w": False, "s": "m", "a": None, "mom": None, "dad": None, "p": None})
+        boxed_neighbor = dict(u["people"][1])
+        boxed_neighbor.update({"id": 9001, "x": 11, "y": 10, "w": False, "s": "m",
+                               "a": None, "box": 5, "mom": None, "dad": None, "p": None})
+        far_placeless = dict(u["people"][2]) if len(u["people"]) > 2 else dict(u["people"][1])
+        far_placeless.update({"id": 9002, "x": 15, "y": 10, "w": False, "s": "m",
+                              "a": None, "box": -1, "mom": None, "dad": None, "p": None})
+        u["people"] = [holder, boxed_neighbor, far_placeless]
+        import random as _random
+        ok = engine.pick_fight(u, holder, u["people"], _random.Random(1))
+        self.assertTrue(ok)
+        self.assertNotEqual(holder["fx"][0], 9001, "a boxed neighbor is not the door's intruder")
+
+
 class TestExtinctionAndPostmortems(unittest.TestCase):
     def test_emptying_a_universe_writes_a_postmortem(self):
         w = engine.genesis(seed=69)

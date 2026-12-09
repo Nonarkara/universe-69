@@ -131,6 +131,81 @@ def near_count(u, p):
     return max(0, n - 1)
 
 
+TERRITORY_RADIUS = 2     # a nest box's own footprint: close enough to be "at the door"
+
+
+def household_of(p, q):
+    """Partner, parent, child, or a fellow holder of the same box — a
+    condo's co-occupants are cohabitants, not intruders on each other,
+    however they are or are not related."""
+    return (q["id"] in (p.get("p"), p.get("mom"), p.get("dad"))
+            or q.get("mom") == p["id"] or q.get("dad") == p["id"]
+            or (p.get("box", -1) is not None and p.get("box", -1) >= 0
+                and q.get("box") == p.get("box")))
+
+
+def home_intrusion(u, p):
+    """Is one of the placeless standing at this person's own box right now?
+
+    A box used to lower its holder's fight-weight uniformly, everywhere, all
+    the time — Calhoun's own territorial males did the opposite: they
+    defended their own ground against the *dispossessed* and left everyone
+    else alone (RESEARCH.md line 30: "surplus males, with nowhere to
+    emigrate... became hyperaggressive"; "covered in wounds from sporadic
+    attacks" describes the placeless victims, not the holders). The
+    intrusion this answers is specifically from that surplus population, not
+    from a neighbor in the next box over, and not from a child — audited
+    2026-12-09, three times over. A first version flagged ANY non-household
+    stranger nearby, and a tightly packed layout (Calhoun's own 256 boxes on
+    this pen's 48 tiles put neighboring holders 0-1 tiles apart —
+    tools/sweep.py --study calhoun) meant every box-holder was "intruding"
+    on their own neighbors, collapsing the population regardless of
+    architecture. Restricting the trigger to the placeless helped, but a
+    120-year check still showed fights climbing into the tens of thousands:
+    every child is "placeless" too (nobody claims a box before
+    `minds.ADULT_AGE`), and children are mobile. Restricting further to
+    placeless *adults* still wasn't enough: confirmed empirically (a
+    synthetic one-wanderer check against the real 256-box layout) that a
+    single placeless adult standing at one spot reads as "at the door" of
+    **eight** different holders at once, since that many boxes sit within
+    TERRITORY_RADIUS of each other there — the same density that broke the
+    first version, one remove later. The fix is to ask the question the
+    right way round: not "is a placeless adult within range of MY box" but
+    "of every box in the pen, is MINE the one nearest to them" — a wanderer
+    is always at exactly one door, never several, however densely the boxes
+    are packed. This is still the one check that lets box count and
+    spacing — the architecture the Ramsden & Adams critique says should
+    matter (STUDY.md's five-pen sweep; RESEARCH.md:37d, 204) — change
+    anything at all: a tight pen leaves less open floor for that surplus to
+    mill in unseen, so they end up at someone's nearest door more often.
+    """
+    if u.get("kind") != "EDEN" or p.get("box") is None or p["box"] < 0:
+        return False
+    hx, hy = p.get("hx"), p.get("hy")
+    if hx is None or hy is None:
+        return False
+    if abs(p.get("x", 0) - hx) > TERRITORY_RADIUS or abs(p.get("y", 0) - hy) > TERRITORY_RADIUS:
+        return False                                        # not home right now
+    import minds
+    from engine import eden_design
+    boxes = eden_design(u)["boxes"]
+    adult_years = minds.ADULT_AGE / 360.0
+    for q in u.get("people", []):
+        if q is p or q.get("w") or household_of(p, q):
+            continue
+        if q.get("box") is not None and q["box"] >= 0:
+            continue                                        # a holder, not the surplus
+        if _age(u, q) < adult_years:
+            continue                                         # a child, not the surplus
+        qx, qy = q.get("x", 0), q.get("y", 0)
+        if abs(qx - hx) > TERRITORY_RADIUS or abs(qy - hy) > TERRITORY_RADIUS:
+            continue
+        nearest = min(range(len(boxes)), key=lambda i: (boxes[i][0] - qx) ** 2 + (boxes[i][1] - qy) ** 2)
+        if nearest == p["box"]:
+            return True
+    return False
+
+
 def cond_of(u):
     return CONDITIONS.get(u.get("kind", "LAGOON"), CONDITIONS["LAGOON"])
 
@@ -1459,8 +1534,20 @@ def assign(u, p, day, rng, cond=None, engine=None):
         excess = max(0.0, near_count(u, p) - CROWD_FACES) / CROWD_FACES
         weight = cond.get("fight") * excess * temper
         weight *= 1.0 - 0.6 * want_food
-        # the dispossessed fight; those with a place defend it less often
-        weight *= 1.0 if placeless else 0.35
+        intruded = home_intrusion(u, p)
+        if intruded:
+            # a stranger at the door is its own provocation — a holder does
+            # not need the pen at large to be crowded to defend it, or the
+            # general crowd-feedback term (which barely moves across pen
+            # designs, per STUDY.md's five-pen sweep) would swallow the one
+            # thing box count and spacing can actually change: how often
+            # this moment happens at all.
+            weight = max(weight, cond.get("fight") * temper * 0.7) * (1.0 - 0.6 * want_food)
+        else:
+            # the dispossessed fight; those with a place defend it less
+            # often — away from their own door, where there is nothing of
+            # theirs to lose.
+            weight *= 1.0 if placeless else 0.35
         # almost all killers are men (Pinker, Better Angels, ch. 9)
         weight *= 1.0 if p.get("s") == "m" else 0.15
         if weight > 0.4:
